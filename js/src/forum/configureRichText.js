@@ -44,6 +44,12 @@ export default function configureRichText() {
             items.add('mdtableCell',    nodes.TableCell);
             items.add('mdtableHeader',  nodes.TableHeader);
         });
+
+        // The toolbar's table commands need the driver's markdown parser and
+        // serializer to switch a table to its pipe text and back.
+        extend(moduleDefault(mod).prototype, 'build', function () {
+            if (this.editor) this.editor.mdTablesDriver = this;
+        });
     });
 
     // Add an "Insert table" button to the toolbar.

@@ -6,11 +6,23 @@ import Stream from 'flarum/common/utils/Stream';
 import classList from 'flarum/common/utils/classList';
 import extractText from 'flarum/common/utils/extractText';
 
-import { insertTable, inTable, addRow, removeRow, addColumn, removeColumn, deleteTable } from './commands';
+import {
+    insertTable,
+    inTable,
+    addRow,
+    removeRow,
+    addColumn,
+    removeColumn,
+    deleteTable,
+    inMarkdownTable,
+    tableToMarkdown,
+    markdownToTable,
+} from './commands';
 
-// Toolbar dropdown with two faces:
-//  • outside a table → form to set rows/cols and insert
-//  • inside a table  → menu of row/column ops + delete table
+// Toolbar dropdown with three faces:
+//  • outside a table      → form to set rows/cols and insert
+//  • inside a table       → row/column ops, edit as markdown, delete table
+//  • inside its pipe text → show as table
 export default class InsertTableDropdown extends Dropdown {
     static initAttrs(attrs) {
         super.initAttrs(attrs);
@@ -46,10 +58,13 @@ export default class InsertTableDropdown extends Dropdown {
         const editor = this.attrs.editor;
         if (!editor) return super.getMenu(items);
 
-        const insideTable = inTable(editor.state);
+        let menuItems;
+        if (inTable(editor.state)) menuItems = this.contextMenuItems();
+        else if (inMarkdownTable(editor.state)) menuItems = this.markdownMenuItems();
+        else menuItems = this.insertFormItems();
         return (
             <ul className={'Dropdown-menu dropdown-menu MarkdownTablesContextMenu'}>
-                {insideTable ? this.contextMenuItems() : this.insertFormItems()}
+                {menuItems}
             </ul>
         );
     }
@@ -100,21 +115,25 @@ export default class InsertTableDropdown extends Dropdown {
         ];
     }
 
-    contextMenuItems() {
-        const trans = app.translator.trans.bind(app.translator);
+    menuItem(key, command) {
         const editor = this.attrs.editor;
-
-        const make = (key, command) => (
+        return (
             <li>
-                <Button
-                    className="Button Button--text"
-                    onclick={() => editor.commands.command(command)}
-                >
-                    {trans(`ekumanov-markdown-tables.lib.composer.table_menu.${key}`)}
+                <Button className="Button Button--text" onclick={() => editor.commands.command(command)}>
+                    {app.translator.trans(`ekumanov-markdown-tables.lib.composer.table_menu.${key}`)}
                 </Button>
             </li>
         );
+    }
 
+    markdownMenuItems() {
+        const driver = this.attrs.editor.mdTablesDriver;
+        return [this.menuItem('show_as_table', markdownToTable(driver && driver.parser))];
+    }
+
+    contextMenuItems() {
+        const driver = this.attrs.editor.mdTablesDriver;
+        const make = (key, command) => this.menuItem(key, command);
         return [
             make('insert_row_before', addRow(true)),
             make('insert_row_after',  addRow(false)),
@@ -124,6 +143,7 @@ export default class InsertTableDropdown extends Dropdown {
             make('insert_column_after',  addColumn(false)),
             make('remove_column',        removeColumn()),
             <li className="Dropdown-separator" />,
+            make('edit_as_markdown', tableToMarkdown(driver && driver.serializer)),
             make('delete_table', deleteTable()),
         ];
     }
