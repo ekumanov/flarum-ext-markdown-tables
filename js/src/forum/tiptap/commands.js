@@ -211,3 +211,45 @@ export function removeColumn() {
 }
 
 export { inTable };
+
+// Language of the code block that holds a table's pipe text while the user
+// edits it as markdown.
+export const MARKDOWN_TABLE_LANGUAGE = 'mdtable';
+
+export function inMarkdownTable(state) {
+    const parent = state.selection.$head.parent;
+    return parent.type.name === 'codeBlock' && parent.attrs.language === MARKDOWN_TABLE_LANGUAGE;
+}
+
+// Replace the table around the cursor with a code block of its pipe text.
+export function tableToMarkdown(serializer) {
+    return ({ state, dispatch, commands }) => {
+        const tableDepth = findAncestorDepth(state, 'table');
+        if (!serializer || tableDepth === -1 || !state.schema.nodes.codeBlock) return false;
+        if (!dispatch) return true;
+
+        const schema = state.schema;
+        const $head = state.selection.$head;
+        const start = $head.before(tableDepth);
+        const text = serializer.serialize(schema.topNodeType.create(null, $head.node(tableDepth))).trim();
+        const block = schema.nodes.codeBlock.create({ language: MARKDOWN_TABLE_LANGUAGE }, schema.text(text));
+
+        state.tr.replaceWith(start, $head.after(tableDepth), block);
+        commands.setTextSelection(start + 1);
+        state.tr.scrollIntoView();
+        return true;
+    };
+}
+
+// Parse the pipe text in the current code block back into a table.
+export function markdownToTable(parser) {
+    return ({ state, dispatch }) => {
+        if (!parser || !inMarkdownTable(state)) return false;
+        if (!dispatch) return true;
+
+        const $head = state.selection.$head;
+        const doc = parser.parse($head.parent.textContent);
+        state.tr.replaceWith($head.before(), $head.after(), doc.content).scrollIntoView();
+        return true;
+    };
+}
