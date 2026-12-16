@@ -22,7 +22,19 @@ function findAncestorDepth(state, name) {
 // Insert a fresh table at the selection. The header is always the first row.
 // Cells are seeded with a single space so they survive markdown round-tripping
 // (PipeTables drops empty cells).
+// The insert form's limits, enforced here too so no caller can allocate more.
+export const MAX_ROWS = 50;
+export const MAX_COLS = 20;
+
+function clampInt(value, min, max, fallback) {
+    const n = Math.floor(Number(value));
+    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
 export function insertTable(numRows = 4, numCols = 3) {
+    numRows = clampInt(numRows, 2, MAX_ROWS, 4);
+    numCols = clampInt(numCols, 1, MAX_COLS, 3);
+
     return ({ state, dispatch }) => {
         const schema = state.schema;
         if (!schema.nodes.table) return false;
@@ -102,16 +114,29 @@ export function removeRow() {
         if (!inTable(state) || inTableHeader(state)) return false;
         const rowDepth = findAncestorDepth(state, 'tableRow');
         const bodyDepth = findAncestorDepth(state, 'tableBody');
-        if (rowDepth === -1 || bodyDepth === -1) return false;
-        if (!dispatch) return true;
+        const tableDepth = findAncestorDepth(state, 'table');
+        if (rowDepth === -1 || bodyDepth === -1 || tableDepth === -1) return false;
 
         const $head = state.selection.$head;
         const body = $head.node(bodyDepth);
-        // Removing the last body row would leave an invalid table — drop the
-        // whole thing instead.
+
+        // The last row of a body: remove that body if another one is left.
+        // The table's last body row stays (the command is unavailable): a
+        // header-only pipe table doesn't parse back as a table, and deleting
+        // the whole table is the explicit "Delete table" action's job.
         if (body.childCount === 1) {
-            return deleteTable()({ state, dispatch });
+            let bodies = 0;
+            $head.node(tableDepth).forEach((node) => {
+                if (node.type.name === 'tableBody') bodies++;
+            });
+            if (bodies < 2) return false;
+            if (!dispatch) return true;
+
+            dispatch(state.tr.delete($head.before(bodyDepth), $head.after(bodyDepth)).scrollIntoView());
+            return true;
         }
+
+        if (!dispatch) return true;
 
         const start = $head.before(rowDepth);
         const end = $head.after(rowDepth);
@@ -171,24 +196,31 @@ export function removeColumn() {
         const tableDepth = findAncestorDepth(state, 'table');
         const rowDepth = findAncestorDepth(state, 'tableRow');
         if (tableDepth === -1 || rowDepth === -1) return false;
-        if (!dispatch) return true;
 
         const $head = state.selection.$head;
-        const currentRow = $head.node(rowDepth);
-        // If this is the only column, removing it would empty every row; drop
-        // the whole table instead.
-        if (currentRow.childCount === 1) {
-            return deleteTable()({ state, dispatch });
-        }
-
         const cellIndex = $head.index(rowDepth);
         const tableStart = $head.before(tableDepth);
         const table = $head.node(tableDepth);
 
+        // Rows can differ in width (a pasted sheet with a one-cell header).
+        // Only when even the widest row has a single cell is there no column
+        // to remove; the whole table goes only through "Delete table".
+        let widest = 0;
+        table.descendants((node) => {
+            if (node.type.name === 'tableRow') {
+                widest = Math.max(widest, node.childCount);
+                return false;
+            }
+            return true;
+        });
+        if (widest <= 1) return false;
+        if (!dispatch) return true;
+
         const removals = [];
         table.descendants((node, pos) => {
             if (node.type.name === 'tableRow') {
-                if (cellIndex < node.childCount) {
+                // A row's last cell stays: a row can't be empty.
+                if (cellIndex < node.childCount && node.childCount > 1) {
                     const target = node.child(cellIndex);
                     let cellAbsStart = tableStart + 1 + pos + 1;
                     for (let i = 0; i < cellIndex; i++) {

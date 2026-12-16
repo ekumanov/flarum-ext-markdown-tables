@@ -6,7 +6,7 @@ import Stream from 'flarum/common/utils/Stream';
 import classList from 'flarum/common/utils/classList';
 import extractText from 'flarum/common/utils/extractText';
 
-import { insertTable, inTable, addRow, removeRow, addColumn, removeColumn, deleteTable } from './commands';
+import { insertTable, inTable, addRow, removeRow, addColumn, removeColumn, deleteTable, MAX_ROWS, MAX_COLS } from './commands';
 
 // Toolbar dropdown with two faces:
 //  • outside a table → form to set rows/cols and insert
@@ -58,8 +58,8 @@ export default class InsertTableDropdown extends Dropdown {
         const trans = app.translator.trans.bind(app.translator);
         const onInsert = (e) => {
             e.preventDefault();
-            const cols = Math.max(1, parseInt(this.numCols(), 10) || 1);
-            const rows = Math.max(2, parseInt(this.numRows(), 10) || 2);
+            const cols = Math.min(MAX_COLS, Math.max(1, parseInt(this.numCols(), 10) || 1));
+            const rows = Math.min(MAX_ROWS, Math.max(2, parseInt(this.numRows(), 10) || 2));
             this.attrs.editor.commands.command(insertTable(rows, cols));
         };
 
@@ -70,7 +70,7 @@ export default class InsertTableDropdown extends Dropdown {
                     <input
                         type="number"
                         min="1"
-                        max="20"
+                        max={MAX_COLS}
                         className="FormControl"
                         value={this.numCols()}
                         oninput={(e) => this.numCols(e.target.value)}
@@ -84,7 +84,7 @@ export default class InsertTableDropdown extends Dropdown {
                     <input
                         type="number"
                         min="2"
-                        max="50"
+                        max={MAX_ROWS}
                         className="FormControl"
                         value={this.numRows()}
                         oninput={(e) => this.numRows(e.target.value)}
@@ -108,6 +108,7 @@ export default class InsertTableDropdown extends Dropdown {
             <li>
                 <Button
                     className="Button Button--text"
+                    disabled={!editor.can().command(command)}
                     onclick={() => editor.commands.command(command)}
                 >
                     {trans(`ekumanov-markdown-tables.lib.composer.table_menu.${key}`)}
