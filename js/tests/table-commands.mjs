@@ -1,12 +1,13 @@
-// Table commands (Codex review T1/T2) against a real ProseMirror schema built from nodes.js's content specs. Run: npm test
+// Table commands (Codex review T1/T2, PR #1) against a real ProseMirror schema built from nodes.js's content specs. Run: npm test
 import { Schema } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 const dir = new URL('../src/forum/tiptap', import.meta.url).href;
-const { insertTable, removeRow, removeColumn } = await import(dir + '/commands.js');
+const { insertTable, removeRow, removeColumn, tableToMarkdown, markdownToTable, inMarkdownTable } = await import(dir + '/commands.js');
 
 const schema = new Schema({ nodes: {
   doc: { content: 'block+' }, paragraph: { group: 'block', content: 'inline*' }, text: { group: 'inline' },
   table: { group: 'block', content: 'tableHead tableBody*' }, tableHead: { content: 'tableRow' }, tableBody: { content: 'tableRow+' },
+  codeBlock: { group: 'block', content: 'text*', code: true, attrs: { language: { default: null } } },
   tableRow: { content: '(tableCell | tableHeader)+' },
   tableCell: { content: 'inline*', attrs: { style: { default: null } } }, tableHeader: { content: 'inline*', attrs: { style: { default: null } } },
 }});
@@ -42,6 +43,30 @@ check('ordinary column removal', r.ok && JSON.stringify(texts(r.doc)) === JSON.s
 const size = (rows, cols) => { const st = EditorState.create({ doc: n.doc.create(null, n.paragraph.create()) }); let d; insertTable(rows, cols)({ state: st, dispatch: (tr) => { d = tr.doc; } }); let tbl; d.descendants((x) => { if (x.type.name === 'table') { tbl = x; return false; } }); let rowsN = 0, colsN = 0; tbl.descendants((x) => { if (x.type.name === 'tableRow') { rowsN++; colsN = Math.max(colsN, x.childCount); return false; } }); return [rowsN, colsN]; };
 for (const [args, want] of [[[50, 20], [50, 20]], [[51, 20], [50, 20]], [[50, 21], [50, 20]], [[1e9, 1e9], [50, 20]], [['abc', NaN], [4, 3]], [[2, 1], [2, 1]]]) {
   const got = size(...args); check(`insertTable(${args}) → ${want}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+}
+// PR #1: table <-> pipe text. Tiptap hands a command one shared transaction as state.tr, plus chained commands.
+const tiptap = (cmd, state) => {
+  const tr = state.tr; let focused = false;
+  const props = { state: { schema: state.schema, selection: state.selection, tr }, dispatch: () => {}, commands: { setTextSelection: (p) => tr.setSelection(TextSelection.create(tr.doc, p)), focus: () => { focused = true; } } };
+  const can = cmd({ ...props, dispatch: undefined }); const untouched = !tr.docChanged; const ok = cmd(props);
+  return { ok, can, untouched, focused, state: state.apply(tr) };
+};
+const parent = (state) => state.selection.$head.parent;
+const serializer = { serialize: (doc) => texts(doc).join('\n') + '\n\n' };
+const source = at(docOf(table(row('tableHeader', 'H1', 'H2'), [row('tableCell', 'a', 'b')])), 'a');
+r = tiptap(tableToMarkdown(serializer), source);
+check('edit as markdown: pipe text, cursor in it, focused', r.ok && r.can && r.untouched && r.focused && inMarkdownTable(r.state) && parent(r.state).textContent === 'H1|H2\na|b' && r.state.doc.check() === undefined);
+check('edit as markdown: unavailable outside a table', run(tableToMarkdown(serializer), r.state).ok === false);
+const pipeState = r.state;
+const parsed = (...nodes) => ({ parse: () => n.doc.create(null, nodes) });
+const good = table(row('tableHeader', 'H1', 'H2'), [row('tableCell', 'a', 'b')]), para = n.paragraph.create(null, t('note'));
+r = tiptap(markdownToTable(parsed(good)), pipeState);
+check('show as table: cursor in its first cell, focused', r.ok && r.can && r.untouched && r.focused && parent(r.state).type.name === 'tableHeader' && parent(r.state).textContent === 'H1');
+r = tiptap(markdownToTable(parsed(para, good)), pipeState);
+check('show as table: text before the table', r.ok && parent(r.state).textContent === 'H1' && r.state.doc.firstChild.textContent === 'note');
+for (const [name, nodes] of [['not a table', [para]], ['header only', [table(row('tableHeader', 'H1', 'H2'))]]]) {
+  r = tiptap(markdownToTable(parsed(...nodes)), pipeState);
+  check(`show as table: unavailable, text kept (${name})`, r.ok === false && r.can === false && r.state.doc.eq(pipeState.doc));
 }
 console.log(results.join('\n'));
 if (results.some((line) => line.startsWith('FAIL'))) process.exit(1);

@@ -266,22 +266,44 @@ export function tableToMarkdown(serializer) {
         const text = serializer.serialize(schema.topNodeType.create(null, $head.node(tableDepth))).trim();
         const block = schema.nodes.codeBlock.create({ language: MARKDOWN_TABLE_LANGUAGE }, schema.text(text));
 
-        state.tr.replaceWith(start, $head.after(tableDepth), block);
+        dispatch(state.tr.replaceWith(start, $head.after(tableDepth), block));
         commands.setTextSelection(start + 1);
-        state.tr.scrollIntoView();
+        // The menu click took the focus; give it back so typing lands in the
+        // pipe text.
+        commands.focus();
         return true;
     };
 }
 
-// Parse the pipe text in the current code block back into a table.
+// Offset of the first table in the parsed pipe text, or -1 if the text isn't
+// a table yet. A header without body rows doesn't count: the post formatter
+// renders it as plain text.
+function tableOffset(doc) {
+    let found = -1;
+    doc.forEach((node, offset) => {
+        if (found === -1 && node.type.name === 'table' && node.childCount > 1) found = offset;
+    });
+    return found;
+}
+
+// Parse the pipe text in the current code block back into a table. Unavailable
+// while the text isn't a valid table, so half-edited pipes stay editable
+// instead of turning into a paragraph.
 export function markdownToTable(parser) {
-    return ({ state, dispatch }) => {
+    return ({ state, dispatch, commands }) => {
         if (!parser || !inMarkdownTable(state)) return false;
-        if (!dispatch) return true;
 
         const $head = state.selection.$head;
         const doc = parser.parse($head.parent.textContent);
-        state.tr.replaceWith($head.before(), $head.after(), doc.content).scrollIntoView();
+        const offset = tableOffset(doc);
+        if (offset === -1) return false;
+        if (!dispatch) return true;
+
+        const start = $head.before();
+        dispatch(state.tr.replaceWith(start, $head.after(), doc.content));
+        // Into the first header cell: past the opening of table, head, row, cell.
+        commands.setTextSelection(start + offset + 4);
+        commands.focus();
         return true;
     };
 }
