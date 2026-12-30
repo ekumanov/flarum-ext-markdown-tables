@@ -8,6 +8,8 @@
 // markdown. The header row is mandatory; alignment from the cell `style` attr
 // produces the `:--:` separator.
 
+import { MARKDOWN_TABLE_LANGUAGE } from './commands';
+
 export function patchMarkdownParserBuilder(MarkdownParserBuilder) {
     const origBuildTokenizer = MarkdownParserBuilder.prototype.buildTokenizer;
     MarkdownParserBuilder.prototype.buildTokenizer = function () {
@@ -42,8 +44,17 @@ export function patchMarkdownSerializerBuilder(MarkdownSerializerBuilder) {
     const origBuildNodes = MarkdownSerializerBuilder.prototype.buildNodes;
     MarkdownSerializerBuilder.prototype.buildNodes = function () {
         const nodes = origBuildNodes.call(this);
+        const codeBlock = nodes.codeBlock;
         return {
             ...nodes,
+            // A table opened with "Edit as markdown" is a code block of pipe
+            // text. It serializes as that raw text, without a fence, so the
+            // post still saves a real table.
+            codeBlock(state, node, ...rest) {
+                if (node.attrs.language !== MARKDOWN_TABLE_LANGUAGE) return codeBlock(state, node, ...rest);
+                state.text(node.textContent, false);
+                state.closeBlock(node);
+            },
             table: serializeTable,
             tableHead: noopSerializer,
             tableBody: noopSerializer,

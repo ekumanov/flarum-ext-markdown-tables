@@ -35,6 +35,7 @@ Type a standard pipe table in the composer:
 
 - **Pipe-table parsing** — standard GitHub-flavoured Markdown syntax. Handles left/center/right column alignment via `:---`, `:---:`, and `---:` separators.
 - **Rich-text editor integration** — when [`fof/rich-text`](https://github.com/FriendsOfFlarum/rich-text) is enabled, an "Insert table" button appears in the composer toolbar. Set columns and rows, click insert, type into cells.
+- **Edit as markdown** — with the cursor in a table, pick "Edit as markdown" from the table menu to turn it into its pipe text in a code block. Edit the pipes freely, then pick "Show as table" to turn it back. A post saved while the pipe text is showing still saves a real table.
 - **Markdown round-trip** — tables created in the WYSIWYG editor serialize back to clean pipe-table markdown, so the post stays human-readable in the database and editable in plain mode.
 - **Responsive overflow** — wide tables get wrapped in a horizontally-scrolling container so they never blow out narrow viewports.
 - **Theme-aware** — borders, header background, and zebra striping use Flarum's CSS custom properties, so tables follow your light/dark scheme automatically.
