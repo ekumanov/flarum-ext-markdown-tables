@@ -275,6 +275,22 @@ export function tableToMarkdown(serializer) {
     };
 }
 
+// A table's separator row in which each dash may also be an en or em dash.
+const SEPARATOR_ROW = /^\s*\|?(\s*:?[-–—]+:?\s*\|)*\s*:?[-–—]+:?\s*\|?\s*$/;
+
+// Phones turn typed dashes into en and em dashes: on an iPhone `---` becomes
+// `—-`, which no longer separates a table's header from its rows. Put the plain
+// dashes back in the first separator row, and only there: the same characters
+// in a cell are the author's.
+export function plainSeparatorDashes(text) {
+    const lines = text.split('\n');
+    const index = lines.findIndex((line, i) => i > 0 && lines[i - 1].includes('|') && SEPARATOR_ROW.test(line));
+    if (index === -1) return text;
+
+    lines[index] = lines[index].replace(/[–—]/g, '--');
+    return lines.join('\n');
+}
+
 // Offset of the first table in the parsed pipe text, or -1 if the text isn't
 // a table yet. A header without body rows doesn't count: the post formatter
 // renders it as plain text.
@@ -294,7 +310,7 @@ export function markdownToTable(parser) {
         if (!parser || !inMarkdownTable(state)) return false;
 
         const $head = state.selection.$head;
-        const doc = parser.parse($head.parent.textContent);
+        const doc = parser.parse(plainSeparatorDashes($head.parent.textContent));
         const offset = tableOffset(doc);
         if (offset === -1) return false;
         if (!dispatch) return true;

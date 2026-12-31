@@ -8,7 +8,7 @@
 // markdown. The header row is mandatory; alignment from the cell `style` attr
 // produces the `:--:` separator.
 
-import { MARKDOWN_TABLE_LANGUAGE } from './commands';
+import { MARKDOWN_TABLE_LANGUAGE, plainSeparatorDashes } from './commands';
 
 export function patchMarkdownParserBuilder(MarkdownParserBuilder) {
     const origBuildTokenizer = MarkdownParserBuilder.prototype.buildTokenizer;
@@ -52,7 +52,7 @@ export function patchMarkdownSerializerBuilder(MarkdownSerializerBuilder) {
             // post still saves a real table.
             codeBlock(state, node, ...rest) {
                 if (node.attrs.language !== MARKDOWN_TABLE_LANGUAGE) return codeBlock(state, node, ...rest);
-                state.text(node.textContent, false);
+                state.text(plainSeparatorDashes(node.textContent), false);
                 state.closeBlock(node);
             },
             table: serializeTable,

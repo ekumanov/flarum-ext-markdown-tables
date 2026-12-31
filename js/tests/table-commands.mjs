@@ -2,7 +2,7 @@
 import { Schema } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
 const dir = new URL('../src/forum/tiptap', import.meta.url).href;
-const { insertTable, removeRow, removeColumn, tableToMarkdown, markdownToTable, inMarkdownTable } = await import(dir + '/commands.js');
+const { insertTable, removeRow, removeColumn, tableToMarkdown, markdownToTable, inMarkdownTable, plainSeparatorDashes } = await import(dir + '/commands.js');
 
 const schema = new Schema({ nodes: {
   doc: { content: 'block+' }, paragraph: { group: 'block', content: 'inline*' }, text: { group: 'inline' },
@@ -68,5 +68,16 @@ for (const [name, nodes] of [['not a table', [para]], ['header only', [table(row
   r = tiptap(markdownToTable(parsed(...nodes)), pipeState);
   check(`show as table: unavailable, text kept (${name})`, r.ok === false && r.can === false && r.state.doc.eq(pipeState.doc));
 }
+// Dashes that a phone's keyboard turned into en/em dashes.
+for (const [name, text, want] of [
+  ['iPhone dashes', '| a | b |\n| —- | —- |\n| 1 | 2 |', '| a | b |\n| --- | --- |\n| 1 | 2 |'],
+  ['alignment, no outer pipes', 'a | b\n:—-: | –:\n1 | 2', 'a | b\n:---: | --:\n1 | 2'],
+  ['text before the table', 'note\n\n| a | b |\n|—-|—-|\n| 1 | 2 |', 'note\n\n| a | b |\n|---|---|\n| 1 | 2 |'],
+  ['dashes in cells kept', '| — | b |\n| --- | --- |\n| — | — |', '| — | b |\n| --- | --- |\n| — | — |'],
+  ['dashes in cells kept, separator fixed', '| — | b |\n| —- | --- |\n| — | – |', '| — | b |\n| --- | --- |\n| — | – |'],
+  ['no separator row', '| a | b |\n| 1 — 2 | 2 |', '| a | b |\n| 1 — 2 | 2 |'],
+]) check(`separator dashes: ${name}`, plainSeparatorDashes(text) === want, JSON.stringify(plainSeparatorDashes(text)));
+let given; r = tiptap(markdownToTable({ parse: (text) => { given = text; return n.doc.create(null, [good]); } }), at(n.doc.create(null, [n.codeBlock.create({ language: 'mdtable' }, t('| a |\n| —- |\n| 1 |'))]), '| a |\n| —- |\n| 1 |'));
+check('show as table: parses the plain dashes', r.ok && given === '| a |\n| --- |\n| 1 |', JSON.stringify(given));
 console.log(results.join('\n'));
 if (results.some((line) => line.startsWith('FAIL'))) process.exit(1);
